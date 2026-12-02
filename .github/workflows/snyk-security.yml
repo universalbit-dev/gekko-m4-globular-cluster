@@ -9,9 +9,14 @@ on:
     - cron: '0 2 * * *'
   workflow_dispatch:
 
+concurrency:
+  group: snyk-scan-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
 jobs:
   snyk-scan:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment: snyk
 
     permissions:
@@ -21,19 +26,19 @@ jobs:
 
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4 # optionally pin to exact patch/SHA
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4 # optionally pin to exact patch/SHA
+        uses: actions/setup-node@v7
         with:
           node-version: '22'
-          cache: npm
+          cache: 'npm'
 
       - name: Install dependencies
         run: npm ci
 
       - name: Run Snyk test
-        uses: snyk/actions/node@0.4.0
+        uses: snyk/actions/node@v1.0.0
         continue-on-error: true
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -42,17 +47,14 @@ jobs:
           command: test
 
       - name: Upload SARIF to GitHub Security
-        uses: github/codeql-action/upload-sarif@v3 # optionally pin to exact patch/SHA
+        uses: github/codeql-action/upload-sarif@v4
         if: always()
         with:
           sarif_file: snyk.sarif
-
-      - name: Install Snyk CLI
-        if: github.event_name == 'push'
-        run: npm install -g snyk
+          wait-for-processing: true
 
       - name: Monitor project in Snyk
-        if: github.event_name == 'push'
-        run: snyk monitor
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+        run: npx --yes snyk@latest monitor
         env:
           SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
